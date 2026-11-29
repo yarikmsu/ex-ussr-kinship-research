@@ -647,6 +647,17 @@ class BuildPatternsTest(unittest.TestCase):
         self.assertEqual(kinds(patterns, "см. Р-9907\n3QS7-L9QQ-ZZZZ\n" + "a" * 64), ["LEAK"] * 3)
         self.assertEqual(kinds(patterns, "оп. 2, д. 678; 61903; 1-я часть"), [])
 
+    def test_record_numbers_from_split_locator_columns_are_patterns(self) -> None:
+        # register_search.py пишет ссылку и локальную копию в раздельные колонки, если они есть в реестре.
+        write_csv(self.case / "artifact-register.csv", ["artifact_id", "source_url", "local_path"],
+                  [{"artifact_id": "A-9001",
+                    "source_url": "https://www.familysearch.org/ark:/61903/3:1:3QS7-L9QQ-ZZZZ",
+                    "local_path": "scans/Р-9907-op2.jpg"},
+                   {"artifact_id": "A-9002", "source_url": "", "local_path": "scans/image-001.jpg"}])
+        patterns = build_patterns([self.case])
+        self.assertEqual(kinds(patterns, "3QS7-L9QQ-ZZZZ\nсм. Р-9907-op2"), ["LEAK"] * 2)
+        self.assertEqual(kinds(patterns, "61903; scans/image-001.jpg"), [])
+
     def test_latin_spelling_of_case_words_is_leak(self) -> None:
         patterns = self.patterns(names="Тихомирова Каменка Ранов")
         self.assertEqual(kinds(patterns, "Add the Tikhomirov example\nTihomirovs of Kamenka\nranova"),
