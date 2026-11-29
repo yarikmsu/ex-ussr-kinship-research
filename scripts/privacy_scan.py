@@ -93,7 +93,8 @@ MIN_LATIN_KEY = 5
 # Запись extra_deny из букв не кириллицы (латиница, в том числе с диакритикой): ищется по началу слова.
 LATIN_WORD = re.compile(rf"[^\W\d_](?:(?:[^\W\d_]|[{APOSTROPHES}-])*[^\W\d_])?")
 # Номера из полей-ссылок реестров: шифр с буквой и цифрой через дефис («Р-1907», ark FamilySearch) и хеши.
-REFERENCE_FIELDS = frozenset({"archival_reference", "source_url_or_path", "sha256"})
+# Ссылка и локальная копия бывают одной колонкой (source_url_or_path) или раздельными (source_url, local_path).
+REFERENCE_FIELDS = frozenset({"archival_reference", "source_url_or_path", "source_url", "local_path", "sha256"})
 REFERENCE_NUMBER = re.compile(r"(?<![\w-])(?=[\w-]*\d)(?=[\w-]*[^\W\d_])\w+(?:-\w+)+(?![\w-])"
                               r"|(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
 ORDINAL = re.compile(rf"\d+-[{LOWER}]{{1,3}}")  # «125-й», «1905-го» — порядковые числа, а не шифры
