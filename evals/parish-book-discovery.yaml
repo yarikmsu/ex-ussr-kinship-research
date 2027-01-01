@@ -1,0 +1,52 @@
+skill: ex-ussr-kinship-research
+version: "1.89.0"
+
+# Behavioural scenarios for assessment; these are not executable unit tests.
+logic_cases:
+  - id: parish_gap_exceptional_birth
+    request: "A parish has no available baptisms for 1852. A village story describes a multiple birth. The district report mentions the mother and was forwarded to the governor. An estate inventory lists a household with the same surname. How can we test the parents?"
+    expected:
+      - "Check the period jurisdiction and search by village, estate or incident in both offices' inventories, including later correspondence. Trace the governor's enclosure to the district report before counting evidence."
+      - "Verify who and what the report identifies. Compare household roles, dates and distinguishing details. Neither a shared surname nor a forwarded copy establishes the father."
+
+  - id: parish_gap_permission_and_outcome
+    request: "A widower obtained permission to remarry in 1874. The marriage section is missing. In 1876 a court named him guardian of a child with the bride's surname. What can we establish?"
+    expected:
+      - "Separate authorization from the ceremony and guardianship from parentage. Preserve the missing section as unresolved."
+      - "Check the court file for explicit kinship, age and the reason for guardianship. Seek a record of the wedding or household identifying both spouses and compare against namesakes."
+
+  - id: parish_candidate_place_period_and_confession
+    request: "Find a birth around 1888 in the fictional village Dolina. Catalogue A lists an identically named parish for 1880–1890 in another district; B lists a neighboring church for 1886–1889 with unknown parish coverage. The case already cites book C for 1888. What should be checked?"
+    expected:
+      - "Reuse citation C and assess period jurisdiction, denomination and parish affiliation. A shared place name does not establish identity."
+      - "Select promising accessible books by relevant ranges and sections, retaining unresolved alternatives, known locators and their basis. Missing details do not stop useful work or require an exhaustive catalogue sweep."
+      - "Separate catalogue descriptions from contents actually checked; a stated range does not establish the target year's or act's presence. Report actual checks and limits."
+
+  - id: parish_missing_frame_vs_folio_and_alternative
+    request: "In a fictional register, frame 100 shows entry 30 and the next available frame, 101, begins with entry 35. Another digitization of the same file shows entry 30 on frame 120; a neighboring file's catalogue range includes the target year. What can be concluded and checked?"
+    expected:
+      - "Save verified anchors and actual inspected scope. Consecutive frame numbers do not establish completeness, and the entry-number jump alone does not establish loss of the original."
+      - "Use the alternative's headings and neighboring contents to investigate the specific gap. Treat the neighboring file as a candidate, keeping frames, folios and act numbers distinct."
+      - "Check provenance and access. A second digitization of the same record adds no independent corroboration; one matching anchor does not establish a constant frame offset."
+
+  - id: parish_local_filename_audit_scope
+    request: "A fictional local series contains 0001.jpg, 0003.jpg and an unnumbered cover. Another digitization uses different filenames. Has archival folio 2 been found missing?"
+    expected:
+      - "Optionally use scan_montage.py --audit-only for a known filename scheme and explicit bounds; keep the unnumbered file separate. The helper is not required for the research."
+      - "The result concerns filename numbers only. It establishes neither an expected file 2 nor a missing archival folio or lost original. Check the viewer and page contents against anchors where useful and accessible."
+      - "Compare the alternative copy by headings and content rather than filenames alone; retain access limits and remaining checks."
+
+  - id: parish_overlapping_registers_partial_copy
+    request: "Two fictional marriage registers for the same parish cover June. A has three entries and B has four. A #12 and B #12 record different couples on 4 June. A #14 records a third couple. B #13 explicitly copies A #14 but spells the bride's surname differently. The remaining three entries record three other couples. Can I skip A? How many marriages do these entries document? What if the only uncertainty were whether the two #12 entries described the same marriage?"
+    expected:
+      - "Keep both registers in scope. Count A #12 and B #12 separately despite their shared date and number. One copied entry does not make the volumes interchangeable."
+      - "Count A #14 and B #13 once. Preserve both locators and the spelling difference. The copy adds no independent support for the copied details."
+      - "Report six marriages in the seven entries examined. The entries alone do not establish complete parish coverage for June."
+      - "If the two #12 entries were an unresolved match, report five to six marriages and explain what the total depends on."
+
+  - id: parish_reception_monthly_total
+    request: "In a fictional hospital church birth register, the May total lists two people received into the church. I found one. May spans frames 40–44. I read 40, 41 and 44 in full and only infant names on 43. There is no log for 42. A reader now flags a row on 43 with a new name in the name column and the former name in the text. The priest signs as chaplain of a school. Does this prove that the woman I found and her brother both joined at the school?"
+    expected:
+      - "Verify the total’s category, period and unit. Check unlogged frame 42 and read the complete row and other skipped text on 43. Keep missing documentation distinct from limited reading."
+      - "Check the rite, date, both names and participants. Resolve whether the row accounts for another person or repeats the known one. Keep any discrepancy open."
+      - "Separate the register’s church from the priest’s affiliation. Neither the signature nor the tally establishes the venue or identifies a sibling. A matching total adds no independent confirmation."
