@@ -118,6 +118,17 @@ class UpsertRowsTest(unittest.TestCase):
         result = upsert_rows(self.path, [{"person_id": "P-9001", "notes": "x"}])
         self.assertEqual(result.updated, ("P-9001",))
 
+    def test_write_keeps_line_endings_and_bom(self) -> None:
+        row = {"person_id": "P-9001", "notes": "первая строка\nвторая"}
+        for ending, bom in (("\n", b""), ("\r\n", b""), ("\n", b"\xef\xbb\xbf")):
+            with self.subTest(ending=ending, bom=bom):
+                self.path.write_bytes(bom + ending.join(
+                    ["person_id,preferred_label,notes", "P-9001,Пример,", "P-9002,Другой,", ""]).encode("utf-8"))
+                upsert_rows(self.path, [row])
+                self.assertEqual(self.path.read_bytes(), bom + ending.join(
+                    ["person_id,preferred_label,notes", 'P-9001,Пример,"первая строка\nвторая"',
+                     "P-9002,Другой,", ""]).encode("utf-8"))
+
     def test_dry_run_reports_without_writing(self) -> None:
         before = digest(self.path)
         result = upsert_rows(self.path, [{"person_id": "P-9002"}], dry_run=True)

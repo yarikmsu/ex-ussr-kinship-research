@@ -5,8 +5,9 @@
 непростое значение — ошибка до записи, а не молчаливая потеря данных.
 Обновление меняет только переданные поля; исключение — пометка о дате
 регистрации в reliability_notes, которая убирается, когда строке передают
-настоящую дату captured_at. Запись атомарная, под той же блокировкой, что
-и у register_search.py, и только вне папки навыка.
+настоящую дату captured_at. Запись атомарная, с прежними концами строк и
+BOM, под той же блокировкой, что и у register_search.py, и только вне
+папки навыка.
 С --stamp-now пустое поле времени в добавляемых строках журнала поисков
 и реестра артефактов заполняется по часам системы в UTC, ISO 8601 — в том
 же формате, что у register_search.py. В reliability_notes такой строки
@@ -18,14 +19,13 @@ from __future__ import annotations
 
 import argparse
 import csv
-import io
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` omits the script folder
 
-from research_common import (SourceError, atomic_bytes, configure_utf8_stdio, outside_skill, read_json,
+from research_common import (SourceError, configure_utf8_stdio, outside_skill, read_json, save_register,
                              state_lock, timestamp)
 
 REGISTERS = frozenset({
@@ -171,14 +171,6 @@ def stamp_added(header: list[str], rows: list[dict[str, str]], added: list[str])
             row[column] = now
             if column == "captured_at" and "reliability_notes" in row:  # как в register_search.py
                 row["reliability_notes"] = " ".join(filter(None, [row["reliability_notes"], REGISTRATION_NOTE]))
-
-
-def save_register(csv_path: Path, header: list[str], rows: list[dict[str, str]]) -> None:
-    stream = io.StringIO(newline="")
-    writer = csv.DictWriter(stream, fieldnames=header)
-    writer.writeheader()
-    writer.writerows(rows)
-    atomic_bytes(csv_path, stream.getvalue().encode("utf-8"))
 
 
 def merge_into(csv_path: Path, rows: list[dict[str, object]],
