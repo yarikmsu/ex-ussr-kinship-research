@@ -843,7 +843,7 @@ class CommandLineTest(unittest.TestCase):
     def run_cli(self, *args: str, stdin: str | None = None,
                 env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run([sys.executable, str(SCRIPTS / "privacy_scan.py"), *args],
-                              capture_output=True, text=True, input=stdin, env=env)
+                              capture_output=True, encoding="utf-8", input=stdin, env=env)
 
     def build(self, *case_dirs: Path, out: Path | None = None,
               env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

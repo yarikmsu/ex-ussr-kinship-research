@@ -255,7 +255,7 @@ class CommandLineTest(unittest.TestCase):
         rows_path.write_text(raw if raw is not None else json.dumps(rows, ensure_ascii=False), encoding="utf-8")
         command = [sys.executable, str(SCRIPTS / "upsert_register.py"), "--case-dir", str(case_dir),
                    "--register", register, "--input", str(rows_path), *extra]
-        return subprocess.run(command, capture_output=True, text=True, env=env)
+        return subprocess.run(command, capture_output=True, encoding="utf-8", env=env)
 
     def make_case(self) -> Path:
         tmp = tempfile.TemporaryDirectory()
