@@ -1,21 +1,30 @@
-# Рабочее состояние дела
+# Case working notes
 
-Необязательная основа рабочего плана: сокращайте разделы по задаче и продолжайте уже существующий план, если он есть. Очередь и блокировки — здесь, находки — в реестрах; не дублируйте их содержимое. Перед передачей или перерывом сохраните полезную точку продолжения.
+Adapt this optional outline to the case, or continue an existing plan. Keep the queue and blockers here and findings in the registers. Save a useful checkpoint before a break or handoff.
 
-## Очередь проверок
-<!-- по одной строке: вопрос или родственное звено → источник → что именно проверить → зависимость -->
+## Current pass
+- Question or relationship to check:
+- What changed and which evidence supports it:
+
+## Checks to run
+<!-- One per line: question or relationship → source → exact check → dependency. -->
 - [ ]
 
-## Заблокированные маршруты
-<!-- источник, причина (CAPTCHA, вход, недоступен), дата, что нужно от пользователя -->
+## Blocked or paused routes
+<!-- Note user-paused branches here with the reason and agreed condition for resuming. -->
+<!-- Source, reason (CAPTCHA, sign-in, unavailable), date and any action needed from the user. -->
 -
 
-## Исключённые кандидаты
-<!-- person_id или описание, основание исключения, артефакты -->
+## Excluded candidates
+<!-- person_id or description, reason for exclusion and supporting artifacts. -->
 -
 
-## Открытые вопросы пользователю
+## Correspondence (optional)
+<!-- Point to the existing private log or requests/request-register.csv if used. Keep the history there. -->
+- Log location:
+
+## Open questions for the user
 -
 
-## Последняя точка
-<!-- дата, что сделано последним, с чего продолжать -->
+## Last checkpoint
+<!-- Date, last completed action and where to resume. -->

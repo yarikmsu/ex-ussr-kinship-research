@@ -1,45 +1,49 @@
-# FamilySearch MCP: подключённые инструменты исследования
+# FamilySearch MCP research tools
 
-Читайте, если в среде подключён FamilySearch MCP или пользователь просит его настроить. Подходящее подключение использовать сразу в пределах задачи и прав доступа, без отдельного включения режима. Без него продолжать браузерный поиск и работу с имеющимися материалами.
+Read when FamilySearch MCP is connected or the user requests setup. Use a suitable connection within the task and its permissions without a separate opt-in mode. Otherwise continue in the browser and with available materials.
 
-## 1. Подключение и цель
+## 1. Connection and destination
 
-Обнаружить реальные инструменты и прочитать схемы нужных операций. Если доступна диагностика авторизации, сверить аккаунт, среду и права; отсутствие инструмента с конкретным именем вроде `auth_status` само по себе не блокирует доступные операции.
+Discover actual tools and read the schemas for relevant operations. Use authorization diagnostics, if available, to check account, environment and rights. A missing tool named `auth_status`, for example, does not block supported operations.
 
-Использовать выбранное пользователем древо и место результата. Подключение не меняет их и не расширяет поручение: наличие FamilySearch не переносит туда автоматически результат, предназначенный для локального GEDCOM или другого выбранного пользователем места. Неясность аккаунта или целевого древа блокирует соответствующую запись, а не всё исследование. Различать рабочую среду и тестовую: успешная операция в Beta не подтверждает изменение production.
+Honor the user’s selected tree and output destination. A connection does not authorize moving a local GEDCOM or other result to FamilySearch. Uncertainty about the account or target tree blocks only the affected write. Verify the environment: Beta success does not establish a production change.
 
-## 2. Поиск и чтение
+## 2. Search and reading
 
-Структурированный поиск, чтение профиля и просмотр архивного изображения имеют разные возможности. Проверять поддерживаемые фильтры и пагинацию; не передавать DGS, даты или родителей так, будто любой сервер их принимает. Если нужного фильтра или просмотра нет, выбрать браузерный маршрут по `familysearch-indexes.md` и `field-lessons.md`.
+Structured searches, profile reads and archive image views have different capabilities. Check supported filters and pagination before passing DGS, dates or parents. When a filter or view is unavailable, choose a browser route in `familysearch-indexes.md` and `field-lessons.md`.
 
-Пустой или обрезанный ответ не устанавливает отсутствие записи: покрытие и загрузку оценивать по `search-result-validation.md`. Недоступный просмотр не означает, что нет документа, и не останавливает другие маршруты.
+Empty or truncated responses cannot establish absence. Assess coverage and loading under `search-result-validation.md`. An inaccessible view leaves the document’s existence open. Continue other routes.
 
-Стабильные FamilySearch ID/ARK, запрос, время чтения, исходные поля, ссылки и фактически просмотренный объём сохранять в существующем деле. Древо и подсказки — исходные материалы; утверждения, разрешение личности, каждое родственное ребро и зависимость копий оценивать по `evidence-protocol.md`. Описание источника или Memory не заменяет чтение самого документа.
+On 4–5 December 2026 the author of [#438](https://github.com/DenisSergeevitch/ex-ussr-kinship-research/pull/438) reported out-of-film records, repeated pages and a catalog count inconsistent with a narrow query. These observations lack independent reproduction and establish neither internal parameter semantics nor a permanent result limit. Check effective filters, film and result IDs under `search-result-validation.md`. If another slice helps, try filters supported by the current interface or variants returned in results, then verify they took effect. An unverified count cannot establish completeness. For a locality, start with the structured place route in `field-lessons.md` §1. Use keywords as a fallback for useful title, spelling or historical-name variants and inspect matching cards. The author of [#453](https://github.com/DenisSergeevitch/ex-ussr-kinship-research/issues/453) reported on 6 December 2026 that adding words removed relevant cards while keyword counts stayed unchanged. This was a tool observation for one locality. [FamilySearch Catalog help](https://articles.familysearch.org/hc/en-us/articles/40890974066971-How-do-I-search-the-FamilySearch-Catalog-for-records).
 
-## 3. Разрешённые изменения
+The same contributor reported a 429 while using the tool and browser together. This does not establish a safe request frequency or a shared limit for all clients. On an actual limit, save existing results and coordinate retries under `browser-and-captcha.md` §7. Continue other permitted sources and analysis.
 
-Обычные изменения по поставленной задаче и существующему разрешению выполнять без повторного запроса на каждый шаг. Перед изменением прочитать целевую запись и проверить соответствие людей, фактов и связей. Использовать фактическую схему операции, сохранять основания и источники; не заменять чужие сведения молча и не добавлять второго родителя только из-за брака с первым.
+Save stable FamilySearch IDs/ARKs, query, retrieval time, original fields, links and actual coverage in the existing case. A record returned as GedcomX JSON can be saved as is and analyzed with `familysearch.py gedcomx-import` (`familysearch-indexes.md`). Treat trees and hints as starting materials. Evaluate claims, identity, each relationship edge and dependence of copies under `evidence-protocol.md`. Read the underlying document before drawing conclusions from a source description or Memory.
 
-Если интерфейс не позволяет ясно выразить гипотезу или нужную область записи (например, отдельное приватное древо), сохранить результат в деле и оставить только этот перенос в очереди. Наличие общего инструмента записи не подтверждает поддержку выбранного древа; не использовать другой scope ради технического успеха. Не выдумывать жизненный статус, права или недостающие сведения ради выполнения операции.
+## 3. Authorized changes
 
-После записи перечитать результат, сохранить удалённый ID и соответствие локальному ID. После тайм-аута, обрыва или неоднозначного ответа сначала проверить, применено ли изменение; не повторять автоматически неидемпотентную запись. Код успеха не доказывает правильность содержания или вывода.
+Perform routine changes covered by the task and existing permission without asking at each step. Read the target first and verify people, facts and relationships. Use the actual operation schema and preserve reasons and sources. Never silently replace another person’s information or infer a second parent from marriage alone.
 
-При проверке предполагаемой потери Memories или привязок сопоставьте текущий набор с журналом работ дела. В доступной истории ищите открепление и последующее прикрепление того же объекта к тому же профилю. Автор [#206](https://github.com/DenisSergeevitch/ex-ussr-kinship-research/pull/206) наблюдал такие пары 10.11.2026 при сохранении состава привязок. Обновление списка целиком остаётся возможным объяснением. Выясняйте, отсутствует сам объект или только привязка. Восстанавливайте подтверждённый пробел в пределах поручения, учитывая видимость и условия передачи файлов.
+If the interface cannot adequately represent a hypothesis or express the intended scope (e.g. a separate private tree), save it in the case and queue only the transfer. A generic write tool does not prove support for that tree. Never substitute another scope or invent life status, permissions or missing facts to complete a write.
 
-Перед разрешённым объединением сверить обе записи, тождество человека, связи и состав сохраняемой записи в доступном предварительном просмотре. Сохранить прежние ID, связи и основания в деле. Отрицательное свидетельство об одном родителе оставляет другого кандидата непроверенным. Сохранять противоречие и откладывать объединение, если доступный способ не позволяет перенести сведения без необоснованного выбора или удаления связи. Для отдельного исправления нужна опора на дело и поручение пользователя.
+After writing, reread the result and map remote to local IDs. After a timeout, interruption or ambiguous reply, check whether the write took effect before repeating a non-idempotent operation. A success code alone does not establish the correctness of data or conclusions.
 
-Семейное групповое древо позволяет участникам видеть записи живых и объединять дубликаты в пределах одного древа. Уточняйте видимость, поддержку операции в выбранном дереве и фактический жизненный статус. Если сервис отклоняет объединение, сохраните это ограничение. Меняйте статус только по установленным сведениям и в пределах поручения. [Справка о семейных групповых древах](https://www.familysearch.org/en/help/helpcenter/family-group-trees-learning-center).
+For apparent loss of Memories or links, compare the current set with the case work log. Look for detachments followed by reattachment of the same object to the same profile. The author of [#206](https://github.com/DenisSergeevitch/ex-ussr-kinship-research/pull/206) observed such pairs on 10 November 2026 with no change in linked objects. Replacement of the whole list is one possible explanation. Distinguish a missing object from a missing link. Repair a verified gap within the task, accounting for visibility and permission to transfer files.
 
-После разрешённого объединения перечитайте сохранённую запись, проверьте фактическое состояние прежнего ID и обновите соответствие в деле. Доступность отмены зависит от последующих изменений профиля, а восстановление удалённой записи может потребовать отдельной сверки. [Справка об отмене объединения](https://www.familysearch.org/en/help/helpcenter/article/how-do-i-undo-a-merge-in-family-tree).
+Before an authorized merge inspect both records, identity, relationships and the surviving record in the available preview. Save prior IDs, relationships and reasons in the case. Evidence against one candidate parent leaves another untested. Preserve conflicts and defer merging if the tool forces an unsupported choice or loss of a relationship. A separate correction needs case evidence and user authorization.
 
-Изменившуюся исследовательскую версию сверить с ранее внесёнными сведениями; не удалять людей и связи автоматически из-за их отсутствия в новом экспорте. Действовать по существующим правилам приватности и координации, сохраняя противоречия.
+Family group trees allow members to see living people and merge duplicates within one tree. Check visibility, support for the operation in the selected tree and actual life status. Record a refused merge. Change status only when established and authorized. [Family group trees help](https://www.familysearch.org/en/help/helpcenter/family-group-trees-learning-center).
 
-## 4. Доступ, приватность и настройка
+After an authorized merge, reread the survivor, verify the old ID’s actual state and update the case mapping. Undo availability depends on later profile edits. Restoring a deleted record may require separate reconciliation. [Undoing a merge](https://www.familysearch.org/en/help/helpcenter/article/how-do-i-undo-a-merge-in-family-tree).
 
-Авторизацию выполняет пользователь штатным способом подключения. Не извлекать cookies или токены и не обходить защиту; порядок входа и реальных ограничений — `browser-and-captcha.md`. Подключённый сервер не отменяет условия источника, лимиты и доступ к конкретному изображению.
+Reconcile revised conclusions with information already entered. Absence from a new export does not authorize automatic deletion of people or relationships. Follow privacy and coordination rules and preserve contradictions.
 
-Данные живых, частные файлы и публикацию обрабатывать по `privacy-and-safety.md`, сохраняя уже данное разрешение. Не считать Memories или записи публичного древа приватными по умолчанию: фактическую видимость выбранной операции учитывать отдельно от цитирования. Не включать передачу файлов автоматически вместе с разрешением менять факты или связи.
+## 4. Access, privacy and setup
 
-Настройку выполнять по запросу пользователя и документации выбранного клиента и сервера, сохраняя существующие настройки и ограничивая доступ задачей. Наличие MCP не требует установки конкретной сторонней реализации или смены браузера. Не предлагать извлечение браузерной сессии и маскировку клиента как способ подключения или обхода отказа.
+The user signs in through the connection’s supported flow. Never extract cookies or tokens or bypass safeguards. For login and actual restrictions see `browser-and-captcha.md`. A connected server remains subject to source terms, limits and image-specific access.
 
-В отчёте отделять проверенные изменения от предложений и блокировок. `audit_evidence.py` проверяет локальные реестры, а не удалённое древо; итоговый список внесённого подтверждать чтением целевых записей.
+Apply `privacy-and-safety.md` to living people, private files and publication, respecting existing consent. Verify the visibility of the selected operation separately from citation. Neither Memories nor public-tree records are private by default. Permission to edit facts or relationships does not automatically include file transfer.
+
+Set up the user’s chosen client and server on request using their documentation. Preserve existing settings and limit access to the task. MCP does not require a particular third-party implementation or a browser switch. Do not propose browser-session extraction or client disguise to connect or overcome refusal.
+
+Distinguish verified changes, proposals and blocked actions in the report. `audit_evidence.py` checks local registers. Verify the remote change list by reading target records.

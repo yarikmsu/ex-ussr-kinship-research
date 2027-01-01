@@ -234,7 +234,7 @@ class Version551Test(GedcomCase):
     def split_note(tag: str, *cuts: int) -> bytes:
         """A CRLF file whose note is wrapped by byte count at the given offsets."""
         note = "Записано со слов соседей, дом № 5".encode("utf-8")
-        before = gedcom(FAMILY, HEAD_551).removesuffix("0 TRLR\n").replace("\n", "\r\n").encode("utf-8")
+        before = gedcom(FAMILY, HEAD_551)[:-len("0 TRLR\n")].replace("\n", "\r\n").encode("utf-8")
         bounds = [0, *cuts, len(note)]
         pieces = [note[start:end] for start, end in zip(bounds, bounds[1:])]
         wrapped = (b"\r\n1 " + tag.encode() + b" ").join(pieces)
@@ -262,7 +262,7 @@ class Version551Test(GedcomCase):
         self.assertTrue(any("не в UTF-8" in e for e in errors), errors)
 
     def test_unfinished_character_before_conc_keeps_its_offset(self) -> None:
-        raw = gedcom(FAMILY).removesuffix("0 TRLR\n").encode("utf-8") + b"0 @N1@ NOTE abc\xd0\n1 CONC xyz\n0 TRLR\n"
+        raw = gedcom(FAMILY)[:-len("0 TRLR\n")].encode("utf-8") + b"0 @N1@ NOTE abc\xd0\n1 CONC xyz\n0 TRLR\n"
         offset = raw.index(b"abc\xd0") + 3
         errors = self.check("", raw)["errors"]
         self.assertEqual(errors, [f"файл не в UTF-8 (байт {offset}); проверка читает только UTF-8"])
@@ -273,6 +273,16 @@ class Version551Test(GedcomCase):
         offset = raw.index(b"\xff")
         result = self.check("", raw)
         self.assertEqual(result["errors"], [f"файл не в UTF-8 (байт {offset}); проверка читает только UTF-8"])
+
+    def test_split_after_a_raw_line_break_is_joined_and_the_line_is_reported(self) -> None:
+        note = "0 @N1@ NOTE <p>начало</p>\n<p>&nbsp;</p>\n<p>продолжение".encode("utf-8")
+        raw = (gedcom(FAMILY)[:-len("0 TRLR\n")].encode("utf-8") + note[:-1]
+               + b"\n1 CONC " + note[-1:] + b"</p>\n0 TRLR\n")
+        result = self.check("", raw)
+        self.assertEqual(result["version"], "5.5.1")
+        self.assertEqual(result["counts"]["INDI"], 3)
+        self.assertEqual(sum("не разбирается как строка GEDCOM" in e for e in result["errors"]), 2, result["errors"])
+        self.assertTrue(any("CONC делит многобайтовый символ UTF-8" in w for w in result["warnings"]))
 
     def test_split_before_unrelated_or_unsupported_conc_stays_invalid(self) -> None:
         raw = self.split_note("CONC", 9)
@@ -312,6 +322,18 @@ class Version7Test(GedcomCase):
         self.assertTrue(any("используют SNOTE" in e for e in errors), errors)
         self.assertClean(self.check(gedcom(body.replace("NOTE", "SNOTE"), self.HEAD_7)))
 
+    def test_submitter_pointer_to_record_declared_in_schema(self) -> None:
+        body = "0 @U1@ _USER\n1 NAME Submitter\n0 @I1@ INDI\n1 SUBM @U1@\n"
+        schema = self.HEAD_7 + "1 SCHMA\n2 TAG _USER https://gedcom.io/terms/v7/record-SUBM\n"
+        # A substructure can share the extension tag with the record.
+        self.assertClean(self.check(gedcom(body, schema + "2 TAG _USER https://gedcom.io/terms/v7/SUBM\n")))
+        for head in (self.HEAD_7, schema.replace("record-SUBM", "SUBM"),
+                     schema.replace("record-SUBM", "record-SOUR"),
+                     schema + "2 TAG _USER https://gedcom.io/terms/v7/record-SOUR\n"):
+            with self.subTest(head=head):
+                errors = self.check(gedcom(body, head))["errors"]
+                self.assertTrue(any("указывает на _USER, ожидается SUBM" in e for e in errors), errors)
+
     def test_disproven_child_link_needs_no_asserted_reverse_child(self) -> None:
         body = "0 @I1@ INDI\n1 FAMC @F1@\n2 STAT DISPROVEN\n0 @F1@ FAM\n"
         self.assertClean(self.check(gedcom(body, self.HEAD_7)))
@@ -337,6 +359,111 @@ class RegisterTest(GedcomCase):
         self.add("relationship-register.csv", relationship_id=rel_id, person_a_id=a,
                  relationship_type=kind, person_b_id=b, status=status)
 
+    def mapped_check(self, text: str, csv_text: str) -> dict:
+        tree = self.dir / "tree.ged"
+        mapping = self.dir / "identities.csv"
+        tree.write_text(text, encoding="utf-8")
+        mapping.write_text(csv_text, encoding="utf-8")
+        before_tree, before_map = tree.read_bytes(), mapping.read_bytes()
+        result = check_file(tree, self.case, mapping)
+        self.assertEqual(tree.read_bytes(), before_tree)
+        self.assertEqual(mapping.read_bytes(), before_map)
+        return result
+
+    def test_types_the_check_does_not_read_are_named_once(self) -> None:
+        self.relation("R-0001", "P-0001", "spouse-of", "P-0002", "single-source")
+        self.relation("R-0002", "P-0001", "parent-of", "P-0003", "single-source")
+        self.relation("R-0003", "P-0002", "parent-of", "P-0003", "single-source")
+        self.relation("R-0004", "P-0001", "sibling-of", "P-0002", "single-source")
+        self.relation("R-0005", "P-0002", "sibling-of", "P-0003", "single-source")
+        self.relation("R-0006", "P-0001", "associate-of", "P-0003", "hypothesis")
+        self.relation("R-0007", "P-0001", "cousin", "P-0003", "contradicted")
+        self.relation("R-0008", "P-0001", "брат Ивана Тестова", "P-0003", "hypothesis")
+        self.relation("R-0009", "P-0001", "ivan-testov", "P-0003", "hypothesis")
+        result = self.check(gedcom(FAMILY), case_dir=self.case)
+        unread = [w for w in result["warnings"] if "с древом не сопоставлены" in w]
+        self.assertEqual(len(unread), 1, result["warnings"])
+        self.assertIn("sibling-of: 2", unread[0])
+        self.assertIn("associate-of: 1", unread[0])
+        self.assertIn("другое: 2", unread[0])
+        self.assertNotIn("ivan-testov", unread[0])
+        self.assertNotIn("cousin", unread[0])
+        self.assertNotIn("Тестова", unread[0])
+
+    def test_explicit_map_reconciles_export_without_refn(self) -> None:
+        self.relation("R-0001", "P-0001", "spouse-of", "P-0002", "single-source")
+        self.add("relationship-register.csv", relationship_id="R-0002", person_a_id="P-0001",
+                 relationship_type="parent-of", person_b_id="P-0003", status="hypothesis",
+                 supporting_artifact_ids="A-0001", contradicting_artifact_ids="A-0002")
+        self.relation("R-0003", "P-0002", "parent-of", "P-0003", "single-source")
+        body = FAMILY
+        for person in ("P-0001", "P-0002", "P-0003"):
+            body = body.replace(f"1 REFN {person}\n", "")
+        result = self.mapped_check(gedcom(body), "xref,person_id\n@I1@,P-0001\n@I2@,P-0002\n@I3@,P-0003\n")
+        self.assertTrue(any("P-0001 parent-of P-0003" in e and "hypothesis" in e
+                            for e in result["errors"]), result)
+        self.assertTrue(any("R-0002" in e for e in result["errors"]), result)
+        self.assertTrue(any("A-0001" in e and "A-0002" in e for e in result["errors"]), result)
+        self.assertFalse(any("P-0002 parent-of P-0003" in e for e in result["errors"]), result)
+
+    def test_invalid_map_stops_register_reconciliation(self) -> None:
+        invalid = ("xref,person_id\n@I1@,P-0001\n@I1@,P-0002\n",
+                   "xref,person_id\n@I1@,P-0001\n@I2@,P-0001\n",
+                   "xref,person_id\n@I9@,P-0001\n",
+                   "xref,person_id\n@I1@,P-9999\n",
+                   "xref,xref,person_id\n@I1@,@I2@,P-0001\n")
+        for mapping in invalid:
+            with self.subTest(mapping=mapping):
+                result = self.mapped_check(gedcom(), mapping)
+                self.assertTrue(result["errors"], result)
+                self.assertTrue(any("сверка с реестрами пропущена" in w for w in result["warnings"]), result)
+                self.assertFalse(any("parent-of" in e for e in result["errors"]), result)
+
+    def test_map_conflicting_with_refn_is_not_silently_preferred(self) -> None:
+        result = self.mapped_check(gedcom(), "xref,person_id\n@I1@,P-0002\n")
+        self.assertTrue(any("противоречит таблице" in e for e in result["errors"]), result)
+        self.assertTrue(any("сверка с реестрами пропущена" in w for w in result["warnings"]), result)
+
+    def test_partial_map_does_not_match_unmapped_names(self) -> None:
+        body = FAMILY.replace("1 REFN P-0002\n", "").replace("1 REFN P-0003\n", "")
+        result = self.mapped_check(gedcom(body), "xref,person_id\n@I1@,P-0001\n")
+        self.assertTrue(any("@I2@" in w and "@I3@" in w for w in result["warnings"]), result)
+        self.assertFalse(any("parent-of" in e for e in result["errors"]), result)
+
+    def test_map_without_case_dir_is_rejected(self) -> None:
+        path = self.dir / "tree.ged"
+        path.write_text(gedcom(), encoding="utf-8")
+        result = check_file(path, None, self.dir / "map.csv")
+        self.assertIn("--id-map требует --case-dir", result["errors"])
+
+    def test_cli_map_reports_hypothesis_without_changing_tree(self) -> None:
+        self.relation("R-0001", "P-0001", "spouse-of", "P-0002", "single-source")
+        self.relation("R-0002", "P-0001", "parent-of", "P-0003", "hypothesis")
+        self.relation("R-0003", "P-0002", "parent-of", "P-0003", "single-source")
+        body = FAMILY
+        for person in ("P-0001", "P-0002", "P-0003"):
+            body = body.replace(f"1 REFN {person}\n", "")
+        tree, mapping = self.dir / "tree.ged", self.dir / "map.csv"
+        tree.write_text(gedcom(body), encoding="utf-8")
+        mapping.write_text("xref,person_id\n@I1@,P-0001\n@I2@,P-0002\n@I3@,P-0003\n", encoding="utf-8")
+        before = tree.read_bytes()
+        run = subprocess.run([sys.executable, str(SCRIPTS / "check_gedcom.py"), str(tree),
+                              "--case-dir", str(self.case), "--id-map", str(mapping), "--json"],
+                             capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        result = json.loads(run.stdout)
+        self.assertTrue(any("R-0002" in e and "hypothesis" in e for e in result["errors"]), result)
+        self.assertEqual(tree.read_bytes(), before)
+
+    def test_conflicting_spouse_statuses_are_visible(self) -> None:
+        self.relation("R-0001", "P-0001", "spouse-of", "P-0002", "single-source")
+        self.relation("R-0004", "P-0001", "spouse-of", "P-0002", "contradicted")
+        self.relation("R-0002", "P-0001", "parent-of", "P-0003", "single-source")
+        self.relation("R-0003", "P-0002", "parent-of", "P-0003", "single-source")
+        result = self.check(gedcom(), case_dir=self.case)
+        self.assertTrue(any("R-0001" in w and "R-0004" in w and "contradicted" in w
+                            for w in result["warnings"]), result)
+
     def test_established_links_pass(self) -> None:
         self.relation("R-0001", "P-0001", "spouse-of", "P-0002", "single-source")
         self.relation("R-0002", "P-0001", "parent-of", "P-0003", "corroborated")
@@ -350,6 +477,22 @@ class RegisterTest(GedcomCase):
         self.assertTrue(any("пара P-0001 и P-0002" in e and "hypothesis" in e for e in errors), errors)
         self.assertTrue(any("P-0001 parent-of P-0003" in e and "hypothesis" in e for e in errors), errors)
         self.assertTrue(any("P-0002 parent-of P-0003 нет" in e for e in errors), errors)
+
+    def test_conflicting_parent_statuses_warn_with_register_ids(self) -> None:
+        self.relation("R-0001", "P-0001", "spouse-of", "P-0002", "single-source")
+        self.relation("R-0002", "P-0002", "parent-of", "P-0003", "single-source")
+        self.relation("R-0003", "P-0001", "parent-of", "P-0003", "contradicted")
+        self.relation("R-0004", "P-0003", "parent-of", "P-0002", "contradicted")
+        result = self.check(gedcom(), case_dir=self.case)
+        self.assertTrue(any("P-0001 parent-of P-0003" in e and "contradicted" in e for e in result["errors"]))
+        self.assertEqual(result["warnings"], [])
+
+        self.relation("R-0005", "P-0001", "parent-of", "P-0003", "corroborated")
+        result = self.check(gedcom(), case_dir=self.case)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["warnings"]), 1, result)
+        for text in ("P-0001 parent-of P-0003", "R-0003 (contradicted)", "R-0005 (corroborated)"):
+            self.assertIn(text, result["warnings"][0])
 
     def test_existing_spouse_spelling_is_compared(self) -> None:
         self.relation("R-0001", "P-0002", "spouse", "P-0001", "single-source")

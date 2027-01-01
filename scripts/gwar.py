@@ -19,9 +19,11 @@ from research_common import (configure_utf8_stdio, SourceClient, SourceError, fi
 
 BASE = "https://gwar.mil.ru"
 KINDS = {"reports": "chelovek_donesenie", "hospitals": "chelovek_gospital", "awards": "chelovek_nagrazhdenie", "pows": "chelovek_plen"}
+DOCUMENT_INDEX = "gwar_document"
+DOCUMENT_ENTITY = "document"
 
 
-def source_client():
+def source_client(referer="/heroes/"):
     # Extra certificates apply only to this client, never to the system trust store.
     context = ssl.create_default_context()
     for name in ("russian_trusted_root_ca.pem", "russian_trusted_sub_ca.pem"):
@@ -29,16 +31,21 @@ def source_client():
         if not path.is_file():
             raise SourceError("Отсутствует сертификат GWAR из scripts/ca; проверка TLS не отключается.")
         context.load_verify_locations(cafile=str(path))
-    return SourceClient(BASE, context=context, referer=BASE + "/heroes/")
+    return SourceClient(BASE, context=context, referer=BASE + referer)
 
 
 def query_body(fields, offset, size, entities, builder="Heroes"):
-    return {"indices": ["gwar"], "entities": entities, "queryFields": fields,
+    index = DOCUMENT_INDEX if builder == "Documents" else "gwar"
+    return {"indices": [index], "entities": entities, "queryFields": fields,
             "filterFields": {}, "facetField": None, "from": offset, "size": size, "builderType": builder}
 
 
 def fetch_page(client, fields, offset, size, entities, builder="Heroes"):
     data = client.request("/gt_data/?builder=" + builder, query_body(fields, offset, size, entities, builder))
+    return unpack_hits(data)
+
+
+def unpack_hits(data):
     if isinstance(data, dict) and "response" in data:
         data = data["response"]
     box = data.get("hits") if isinstance(data, dict) else None
@@ -61,12 +68,27 @@ def hit_key(hit):
     return "|".join(str(hit.get(field, "")) for field in ("_index", "_type", "_id"))
 
 
-def collect(client, fields, entities, limit, checkpoint=None):
-    identity = {"source": "gwar", "query": fields, "entities": entities}
+def is_document_index(index):
+    return isinstance(index, str) and (index == DOCUMENT_INDEX or index.startswith(DOCUMENT_INDEX + "_"))
+
+
+def collect(client, fields, entities, limit, checkpoint=None, builder="Heroes", legacy_fields=None):
+    def query_identity(query):
+        identity = {"source": "gwar", "query": query, "entities": entities}
+        if builder != "Heroes":
+            identity["builder"] = builder
+        return identity
+
+    identity = query_identity(fields)
     state = {**identity, "fingerprint": fingerprint(identity), "total": None, "hits": [],
              "next_offset": 0, "started_at": timestamp(), "captured_at": timestamp(), "coverage": {"complete": False}}
     if checkpoint and Path(checkpoint).exists():
         state = read_json(checkpoint)
+        if (state.get("fingerprint") != fingerprint(identity) and legacy_fields and legacy_fields != fields
+                and state.get("fingerprint") == fingerprint(query_identity(legacy_fields))):
+            # A checkpoint started before values were trimmed continues its own query,
+            # so one file does not mix pages of two different queries.
+            fields, identity = legacy_fields, query_identity(legacy_fields)
         if state.get("fingerprint") != fingerprint(identity):
             raise SourceError("Сохранённая выдача GWAR относится к другому запросу.")
         if not isinstance(state.get("hits"), list) or type(state.get("next_offset")) is not int:
@@ -78,11 +100,12 @@ def collect(client, fields, entities, limit, checkpoint=None):
         raise SourceError("В контрольной точке GWAR есть повторные ID.")
     blocked, incomplete_reason = None, ""
     try:
+        session_path = "/documents/" if builder == "Documents" else "/heroes/"
         if state["total"] is None or state["next_offset"] < state["total"]:
-            client.request("/heroes/", as_json=False)
+            client.request(session_path, as_json=False)
         while len(hits) < limit and (state["total"] is None or state["next_offset"] < state["total"]):
             requested_size = min(1000, limit - len(hits))
-            page, total = fetch_page(client, fields, state["next_offset"], requested_size, entities)
+            page, total = fetch_page(client, fields, state["next_offset"], requested_size, entities, builder=builder)
             if len(page) > requested_size:
                 raise SourceError("GWAR вернул больше запрошенного объёма; проверьте формат API.")
             if state["total"] is not None and state["total"] != total:
@@ -194,6 +217,7 @@ def saved_cards(states):
     cards, inputs = {}, []
     for name, state in states:
         if (not isinstance(state, dict) or state.get("source", "gwar") != "gwar"
+                or state.get("builder", "Heroes") != "Heroes"
                 or not isinstance(state.get("hits"), list)):
             raise SourceError(f"{name}: это не выдача gwar.py search/volost.")
         coverage = state.get("coverage")
@@ -205,6 +229,8 @@ def saved_cards(states):
             if (not isinstance(hit, dict) or not hit.get("_id")
                     or not isinstance(hit.get("_source"), dict)):
                 raise SourceError(f"{name}: карточка GWAR без ID или исходных полей.")
+            if hit.get("_type") == DOCUMENT_ENTITY or is_document_index(hit.get("_index")):
+                raise SourceError(f"{name}: это не выдача gwar.py search/volost.")
             key = hit_key(hit)
             if key in cards and cards[key]["_source"] != hit["_source"]:
                 raise SourceError(f"{name}: версии одной карточки GWAR различаются; сравните исходные файлы.")
@@ -299,10 +325,59 @@ def parser():
     names.add_argument("--input", nargs="+", required=True, help="JSON-выдачи search/volost")
     names.add_argument("--target", help="Фамилия, с которой сравнить написания")
     names.add_argument("--out", help="JSON вне папки навыка; без него вывод в консоль")
+    docs = commands.add_parser("documents", help="Поиск документов Первой мировой (builderType=Documents)")
+    docs.add_argument("--query", "--text", dest="query", help="Поисковый запрос по названию документа (document_name)")
+    docs.add_argument("--fond", help="Номер фонда (fund)")
+    docs.add_argument("--opis", help="Номер описи (opis)")
+    docs.add_argument("--delo", help="Номер дела (box)")
+    docs.add_argument("--max-records", type=positive, default=1000)
+    docs.add_argument("--out", required=True, help="JSON вне папки навыка; также контрольная точка")
     page = commands.add_parser("page", help="Найти скан и координаты строк по pages_id")
     page.add_argument("--pages", nargs="+", type=positive, required=True)
     page.add_argument("--out", required=True)
+    download = commands.add_parser("download", help="Скачать сканы документов и дел по ссылкам GWAR")
+    download.add_argument("docs", nargs="*", help="Полные ссылки на документы или дела")
+    download.add_argument("-f", "--file", type=Path, help="Текст UTF-8 со ссылками")
+    download.add_argument("-o", "--out", required=True, help="Папка для сканов вне папки навыка")
+    download.add_argument("--max-pages", type=positive, default=1000, help="Лимит сканов на один документ или дело")
+    download.add_argument("--original", action="store_true", help="Версия «Оригинал» вместо изображения из просмотра")
     return root
+
+
+def exit_code(result):
+    """0 — полная выдача; 3 — сохранена неполная выдача; 1 — ошибка без пригодного результата."""
+    if result["coverage"]["complete"]:
+        return 0
+    blocked = result.get("blocked")
+    if blocked:
+        print("Ошибка: " + blocked["message"], file=sys.stderr)
+        if not result.get("hits"):
+            return 1
+    print("Выдача неполная, сохранённое можно использовать и продолжить: "
+          + (result["coverage"].get("reason") or ("сбой источника после сохранённых страниц" if blocked else "см. coverage")),
+          file=sys.stderr)
+    return 3
+
+
+def query_fields(args, mapping):
+    """Map filled arguments to query fields; a blank value must not query the whole catalogue."""
+    values = {field: str(getattr(args, key) or "").strip() for key, field in mapping.items()}
+    return {field: value for field, value in values.items() if value}
+
+
+def untrimmed_fields(args, mapping):
+    """Fields as earlier versions built them, to resume their checkpoints."""
+    return {field: getattr(args, key) for key, field in mapping.items() if getattr(args, key)}
+
+
+DOCUMENT_ARGUMENTS = {"query": "document_name", "fond": "fund", "opis": "opis", "delo": "box"}
+
+
+def document_fields(args):
+    fields = query_fields(args, DOCUMENT_ARGUMENTS)
+    if not fields:
+        raise SourceError("Укажите --query, --fond, --opis или --delo.")
+    return fields
 
 
 def main(argv=None):
@@ -318,25 +393,38 @@ def main(argv=None):
             compare = places if args.command == "places" else surnames
             result = compare([(name, read_json(name)) for name in args.input], args.target)
             output_json(result, path)
-            return 0 if result["coverage"]["complete"] else 1
+            return exit_code(result)
         path = outside_skill(args.out)
+        if args.command == "download":
+            from gwar_download import download
+            return download(args, path, source_client("/documents/"), unpack_hits)
         if args.command == "page":
             result = pages(source_client(), args.pages)
             output_json(result, path)
+        elif args.command == "documents":
+            fields = document_fields(args)
+            with state_lock(str(path) + ".lock"):
+                result = collect(source_client("/documents/"), fields, [DOCUMENT_ENTITY],
+                                 args.max_records, path, builder="Documents",
+                                 legacy_fields=untrimmed_fields(args, DOCUMENT_ARGUMENTS))
         else:
             if args.command == "volost":
-                fields = {"birth_place_volost": args.volost, "birth_place_gubernia": args.gubernia}
+                mapping = {"volost": "birth_place_volost", "gubernia": "birth_place_gubernia"}
+                fields = query_fields(args, mapping)
+                if len(fields) < len(mapping):
+                    raise SourceError("Укажите волость и губернию.")
             else:
                 mapping = {"surname": "last_name", "given": "first_name", "patronymic": "middle_name",
                            "event_place": "event_place", "regiment": "military_unit_name",
                            "birth_place": "birth_place", "gubernia": "birth_place_gubernia"}
-                fields = {field: getattr(args, key) for key, field in mapping.items() if getattr(args, key)}
+                fields = query_fields(args, mapping)
                 if not fields:
                     raise SourceError("Укажите имя, местность или воинскую часть.")
             kinds = list(KINDS) if "all" in args.kind else list(dict.fromkeys(args.kind))
             with state_lock(str(path) + ".lock"):
-                result = collect(source_client(), fields, [KINDS[kind] for kind in kinds], args.max_records, path)
-        return 0 if result["coverage"]["complete"] else 1
+                result = collect(source_client(), fields, [KINDS[kind] for kind in kinds], args.max_records, path,
+                                 legacy_fields=untrimmed_fields(args, mapping))
+        return exit_code(result)
     except (SourceError, OSError, ValueError, TypeError, KeyError) as exc:
         print("Ошибка: " + (str(exc) if isinstance(exc, SourceError) else "Некорректный файл или ошибка локального ввода/вывода."), file=sys.stderr)
         return 1

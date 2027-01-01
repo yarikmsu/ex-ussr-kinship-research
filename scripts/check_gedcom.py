@@ -15,10 +15,10 @@ import sys
 from pathlib import Path
 
 if __package__:
-    from .audit_evidence import duplicate_ids, read_csv
+    from .audit_evidence import duplicate_ids, read_csv, skipped_relationship_types, type_label
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` omits the script folder.
-    from audit_evidence import duplicate_ids, read_csv
+    from audit_evidence import duplicate_ids, read_csv, skipped_relationship_types, type_label
 
 ESTABLISHED = {"single-source", "corroborated", "strongly-corroborated"}
 
@@ -27,6 +27,10 @@ POINTER_TARGETS = {
     "HUSB": "INDI", "WIFE": "INDI", "CHIL": "INDI", "ASSO": "INDI", "ALIA": "INDI",
     "SUBM": "SUBM", "ANCI": "SUBM", "DESI": "SUBM", "SUBN": "SUBN",
     "SOUR": "SOUR", "REPO": "REPO", "OBJE": "OBJE", "NOTE": "NOTE", "SNOTE": "SNOTE",
+}
+RECORD_URIS_7 = {
+    f"https://gedcom.io/terms/v7/record-{tag}": tag
+    for tag in ("FAM", "INDI", "OBJE", "REPO", "SNOTE", "SOUR", "SUBM")
 }
 
 EVENT_TAGS = {
@@ -137,7 +141,12 @@ def join_conc_split_characters(raw: bytes) -> tuple[bytes, list[int]]:
         conc = CONC_PREFIX.match(lines[index + 1])
         if conc is None:
             continue
-        previous = nodes.get(index + 1)
+        # Some exporters leave raw line breaks inside a note. Such a line has no
+        # level number, but its value still continues in the next CONC.
+        before = index
+        while before and before + 1 not in nodes:
+            before -= 1
+        previous = nodes.get(before + 1)
         current = nodes.get(index + 2)
         if previous is None or not previous.value or current is None or current.parent is None:
             continue
@@ -326,6 +335,13 @@ def unasserted_famc(link: Node) -> bool:
 
 def check_links(records: list[Node], version: str | None, errors: list[str]) -> None:
     pointer_syntax = XREF.get(version or "", ANY_POINTER)
+    record_aliases: dict[str, set[str]] = {}
+    schema = records[0].first("SCHMA") if version == "7" and records and records[0].tag == "HEAD" else None
+    if schema:
+        for definition in schema.values("TAG"):
+            alias, _, uri = definition.partition(" ")
+            if alias.startswith("_") and uri in RECORD_URIS_7:
+                record_aliases.setdefault(alias, set()).add(RECORD_URIS_7[uri])
     defined: dict[str, Node] = {}
     for record in records:
         if record.xref:
@@ -346,7 +362,7 @@ def check_links(records: list[Node], version: str | None, errors: list[str]) -> 
         expected = POINTER_TARGETS.get(node.tag)
         if version == "7" and node.tag == "NOTE":
             expected = None  # Diagnosed as a version error by check_syntax.
-        if expected and target.tag != expected:
+        if expected and target.tag != expected and record_aliases.get(target.tag) != {expected}:
             errors.append(f"строка {node.line}: {node.tag} {value} указывает на {target.tag}, ожидается {expected}")
     for record in records:
         if record.tag == "FAM" and record.xref:
@@ -425,7 +441,18 @@ def non_biological(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return [r for r in rows if role_of(r)]
 
 
-def check_registers(records: list[Node], case_dir: Path, errors: list[str], warnings: list[str]) -> None:
+def relation_details(rows: list[dict[str, str]]) -> str:
+    """List register identifiers and cited artifacts without assessing their content."""
+    return "; ".join(
+        f"{row.get('relationship_id') or 'без ID'} ({row.get('status') or 'без статуса'}; "
+        f"источники: {row.get('supporting_artifact_ids') or 'не указаны'}; "
+        f"противоречащие: {row.get('contradicting_artifact_ids') or 'не указаны'})"
+        for row in rows
+    )
+
+
+def check_registers(records: list[Node], case_dir: Path, errors: list[str], warnings: list[str],
+                    id_map: Path | None = None) -> None:
     register_errors: list[str] = []
     person_rows = read_register(case_dir / "person-register.csv", {"person_id"}, register_errors)
     relations = read_register(case_dir / "relationship-register.csv",
@@ -441,6 +468,43 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
         return
     people = {row["person_id"]: row for row in person_rows if row.get("person_id")}
     indi_by_xref = {record.xref: record for record in records if record.tag == "INDI" and record.xref}
+    mapped: dict[str, str] = {}
+    map_errors: list[str] = []
+    if id_map is not None:
+        rows = read_register(id_map, {"xref", "person_id"}, map_errors)
+        used_people: set[str] = set()
+        for index, row in enumerate(rows, 2):
+            xref, person_id = row.get("xref", ""), row.get("person_id", "")
+            if not xref or not person_id:
+                map_errors.append(f"{id_map.name}: запись {index}: нужны xref и person_id")
+            elif xref not in indi_by_xref:
+                map_errors.append(f"{id_map.name}: запись {index}: INDI {xref} не найдена")
+            elif person_id not in people:
+                map_errors.append(f"{id_map.name}: запись {index}: person_id {person_id} не найден")
+            elif xref in mapped or person_id in used_people:
+                map_errors.append(f"{id_map.name}: запись {index}: повтор xref или person_id")
+            else:
+                mapped[xref] = person_id
+                used_people.add(person_id)
+        effective: dict[str, str] = {}
+        for xref, record in indi_by_xref.items():
+            refs = {value for value in record.values("REFN") if value in people}
+            if len(refs) > 1:
+                map_errors.append(f"{xref}: несколько REFN соответствуют разным person_id")
+                continue
+            ref = next(iter(refs), None)
+            if xref in mapped and ref and mapped[xref] != ref:
+                map_errors.append(f"{xref}: REFN {ref} противоречит таблице соответствий {mapped[xref]}")
+                continue
+            person_id = mapped.get(xref) or ref
+            if person_id and person_id in effective:
+                map_errors.append(f"{xref}: person_id {person_id} уже связан с {effective[person_id]}")
+            elif person_id:
+                effective[person_id] = xref
+        if map_errors:
+            errors.extend(map_errors)
+            warnings.append("сверка с реестрами пропущена из-за ошибок таблицы соответствий")
+            return
     person_of: dict[str, str] = {}
     unmatched = []
     for record in records:
@@ -450,6 +514,8 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
         if len(ids) > 1:
             errors.append(f"{record.xref}: несколько REFN соответствуют разным person_id: {', '.join(ids)}")
             continue
+        if record.xref in mapped:
+            ids = [mapped[record.xref]]
         if not ids:
             unmatched.append(record.xref)
             continue
@@ -457,11 +523,11 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
             errors.append(f"{record.xref}: person_id {ids[0]} уже связан с другой INDI")
         person_of[record.xref] = ids[0]
     if not person_of:
-        warnings.append("ни у одной INDI нет REFN с person_id из реестра; сверка с реестрами пропущена")
+        warnings.append("нет соответствий INDI с person_id по REFN или таблице; сверка с реестрами пропущена")
         return
     if unmatched:
         more = f" и ещё {len(unmatched) - 20}" if len(unmatched) > 20 else ""
-        warnings.append(f"INDI без REFN с person_id из реестра, не сверены: {', '.join(unmatched[:20])}{more}")
+        warnings.append(f"INDI без соответствия person_id, не сверены: {', '.join(unmatched[:20])}{more}")
 
     exported = set()
     for record in records:
@@ -476,13 +542,17 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
                 warning = (f"{record.xref}: для пары {parents[0]} и {parents[1]} нет строки "
                            "spouse-of или spouse в relationship-register.csv.")
                 if pair_rows:
-                    other_rows = ", ".join(f"{r['relationship_id'] or 'без ID'} ({r['relationship_type'] or 'без типа'})"
+                    other_rows = ", ".join(f"{r['relationship_id'] or 'без ID'} ({type_label(r['relationship_type'], 'другое') if r['relationship_type'] else 'без типа'})"
                                            for r in pair_rows)
                     warning += f" Строки других типов для этих лиц — {other_rows}."
                 warnings.append(warning)
             elif not any(r["status"] in ESTABLISHED for r in found):
                 errors.append(f"{record.xref}: пара {parents[0]} и {parents[1]} в реестре со статусом "
-                              f"{', '.join(sorted({r['status'] for r in found}))}, ниже single-source")
+                              f"{', '.join(sorted({r['status'] for r in found}))}, ниже single-source. "
+                              f"Записи: {relation_details(found)}")
+            elif any(r["status"] == "contradicted" for r in found):
+                warnings.append(f"{record.xref}: пара {parents[0]} и {parents[1]}: есть установленная "
+                                f"и опровергнутая строки. Сверьте записи: {relation_details(found)}")
         for child in record.values("CHIL"):
             if child not in person_of:
                 continue
@@ -510,7 +580,13 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
                     errors.append(f"{record.xref}: {parent} parent-of {person_of[child]} нет в relationship-register.csv")
                 elif not any(r["status"] in ESTABLISHED for r in found):
                     errors.append(f"{record.xref}: {parent} parent-of {person_of[child]} в реестре со статусом "
-                                  f"{', '.join(sorted({r['status'] for r in found}))}, ниже single-source")
+                                  f"{', '.join(sorted({r['status'] for r in found}))}, ниже single-source. "
+                                  f"Записи: {relation_details(found)}")
+                elif any(r["status"] == "contradicted" for r in found):
+                    rows = ", ".join(f"{r['relationship_id'] or 'без ID'} ({r['status']})" for r in found)
+                    warnings.append(f"{record.xref}: {parent} parent-of {person_of[child]}: "
+                                    f"есть установленная и опровергнутая строки. Сверьте записи: {rows}. "
+                                    f"Источники по реестру: {relation_details(found)}")
                 marked = non_biological(found)
                 if marked:
                     roles = ", ".join(f"{r['relationship_id'] or 'без ID'} ({role_of(r)}, {r['status'] or 'без статуса'})"
@@ -521,6 +597,11 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
                                     "смените PEDI или покажите её отдельной семьёй; если биологическая — запишите "
                                     "роль словами из fork/gedcom.md.")
     in_tree = set(person_of.values())
+    # Сверка сопоставляет с древом только эти типы; об остальных строках молчать нельзя.
+    unread = skipped_relationship_types((r for r in relations if r["status"] != "contradicted"), "другое")
+    if unread:
+        warnings.append("relationship-register.csv: сверка читает parent-of, spouse-of и spouse; "
+                        f"остальные строки с древом не сопоставлены ({unread})")
     for r in relations:
         key = (r["person_a_id"], r["person_b_id"])
         if (r["relationship_type"] == "parent-of" and r["status"] in ESTABLISHED
@@ -539,9 +620,12 @@ def check_registers(records: list[Node], case_dir: Path, errors: list[str], warn
                     warnings.append(f"строка {event.line}: {record.xref} {event.tag} с датой или местом без SOUR")
 
 
-def check_file(path: Path, case_dir: Path | None = None) -> dict:
+def check_file(path: Path, case_dir: Path | None = None, id_map: Path | None = None) -> dict:
     errors: list[str] = []
     warnings: list[str] = []
+    if id_map is not None and case_dir is None:
+        return {"file": str(path), "version": None, "counts": {}, "warnings": [],
+                "errors": ["--id-map требует --case-dir"]}
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -575,7 +659,7 @@ def check_file(path: Path, case_dir: Path | None = None) -> dict:
     check_syntax(nodes, lines, version, errors, warnings, set(joined))
     check_links(records, version, errors)
     if case_dir is not None:
-        check_registers(records, case_dir, errors, warnings)
+        check_registers(records, case_dir, errors, warnings, id_map)
     counts = {tag: sum(1 for r in records if r.tag == tag) for tag in ("INDI", "FAM", "SOUR")}
     return {"file": str(path), "version": version, "counts": counts, "errors": errors, "warnings": warnings}
 
@@ -585,12 +669,16 @@ def parse_args() -> argparse.Namespace:
         description="Проверяет отдельные правила GEDCOM 5.5.1/7 в UTF-8 и, по желанию, связи по реестрам; не полная валидация.")
     parser.add_argument("path", help="Путь к файлу .ged")
     parser.add_argument("--case-dir", help="Директория дела: сверить людей (REFN = person_id) и связи с реестрами")
+    parser.add_argument("--id-map", help="CSV с явными соответствиями xref,person_id; требует --case-dir")
     parser.add_argument("--json", action="store_true", help="Вывести JSON")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
+    if args.id_map and not args.case_dir:
+        print("Ошибка: --id-map требует --case-dir", file=sys.stderr)
+        return 2
     path = Path(args.path).expanduser().resolve()
     if not path.is_file():
         print(f"Ошибка: файл не найден: {path}", file=sys.stderr)
@@ -602,7 +690,7 @@ def main() -> int:
             if not (case_dir / name).is_file():
                 print(f"Ошибка: в деле нет {name}: {case_dir}", file=sys.stderr)
                 return 2
-    result = check_file(path, case_dir)
+    result = check_file(path, case_dir, Path(args.id_map).expanduser() if args.id_map else None)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:

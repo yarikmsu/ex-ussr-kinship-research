@@ -20,15 +20,18 @@ import re
 import sys
 import urllib.parse
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 if __package__:
-    from .audit_evidence import read_csv, duplicate_ids
-    from .research_common import outside_skill, SourceError, atomic_bytes
+    from .audit_evidence import duplicate_ids, read_csv, skipped_relationship_types
+    from .research_common import outside_skill, SourceError, checked_directory, check_private_output, private_bytes
+    from .chronology import parse_estimate
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python -I` omits the script folder.
-    from audit_evidence import read_csv, duplicate_ids
-    from research_common import outside_skill, SourceError, atomic_bytes
+    from audit_evidence import duplicate_ids, read_csv, skipped_relationship_types
+    from research_common import outside_skill, SourceError, checked_directory, check_private_output, private_bytes
+    from chronology import parse_estimate
 
 MAX_GENERATIONS = 12
 CHARTS = ("pedigree-landscape", "pedigree-portrait", "fan", "hourglass", "descendancy")
@@ -50,12 +53,44 @@ STYLE = {  # stroke, fill
     "root": ("#242323", "#ffffff"),
 }
 LEGEND = {
-    "ru": {"corroborated": "подтверждено", "single-source": "один источник", "hypothesis": "гипотеза",
-           "generation": "ПОКОЛЕНИЕ", "ancestors": "ПРЕДКИ ↑", "descendants": "ПОТОМКИ ↓",
-           "paternal": "← ветвь родителя", "maternal": "ветвь родителя →"},
-    "en": {"corroborated": "corroborated", "single-source": "single source", "hypothesis": "hypothesis",
-           "generation": "GENERATION", "ancestors": "ANCESTORS ↑", "descendants": "DESCENDANTS ↓",
-           "paternal": "← parent branch", "maternal": "parent branch →"},
+    "ru": {
+        "corroborated": "подтверждено", "single-source": "один источник", "hypothesis": "гипотеза",
+        "generation": "ПОКОЛЕНИЕ", "ancestors": "ПРЕДКИ ↑", "descendants": "ПОТОМКИ ↓",
+        "paternal": "← ветвь родителя", "maternal": "ветвь родителя →",
+        "pedigree-landscape": "Родословная (альбомная)", "pedigree-portrait": "Родословная (портретная)",
+        "fan": "Веерная диаграмма", "hourglass": "Песочные часы", "descendancy": "Дерево потомков",
+        "unknown-nature": "характер связи неизвестен",
+        "neutral": "Порядок ветвей нейтральный; parent-of не устанавливает пол или биологическое родство.",
+        "missing-person": "{rid}: отсутствующий участник {a} / {b}; связь не показана",
+        "conflict": "{a} → {b}: есть противоречащая строка; связь показана как спорная",
+        "many-parents": "{pid}: больше двух родителей parent-of; расширение этой ветви не показано",
+        "cycle": "{a} → {b}: цикл parent-of; ребро не показано",
+        "repeat": "{pid}: повторно встречен среди потомков; показан один раз",
+        "empty": "в relationship-register.csv нет ни одной рисуемой связи parent-of: "
+                 "схемы покажут только корень; заполните реестр связей",
+        "isolated": "{pid}: нет связей parent-of в relationship-register.csv; на схемах будет один человек",
+        "skipped": "в реестре связей есть строки, которые схемы не рисуют ({kinds}); они не попадут ни на одну схему",
+        "other-types": "другое",
+    },
+    "en": {
+        "corroborated": "corroborated", "single-source": "single source", "hypothesis": "hypothesis",
+        "generation": "GENERATION", "ancestors": "ANCESTORS ↑", "descendants": "DESCENDANTS ↓",
+        "paternal": "← parent branch", "maternal": "parent branch →",
+        "pedigree-landscape": "Pedigree chart (landscape)", "pedigree-portrait": "Pedigree chart (portrait)",
+        "fan": "Fan chart", "hourglass": "Hourglass chart", "descendancy": "Descendancy chart",
+        "unknown-nature": "nature unknown",
+        "neutral": "Neutral branch order. A parent-of link does not establish sex or biological parentage.",
+        "missing-person": "{rid}: missing person in {a} / {b}. Link omitted.",
+        "conflict": "{a} → {b}: records conflict. The link is shown as disputed.",
+        "many-parents": "{pid}: more than two parent-of links. This branch is not expanded.",
+        "cycle": "{a} → {b}: parent-of cycle. Link omitted.",
+        "repeat": "{pid}: repeated descendant shown once.",
+        "empty": "No drawable parent-of links in relationship-register.csv. Only the root is shown. "
+                 "Fill in the relationship register.",
+        "isolated": "{pid}: no parent-of links in relationship-register.csv. Only this person is shown.",
+        "skipped": "The relationship register holds links the charts do not draw ({kinds}). They appear on no chart.",
+        "other-types": "other",
+    },
 }
 FONT = "system-ui,-apple-system,'Segoe UI','Noto Sans',Arial,sans-serif"
 
@@ -76,6 +111,12 @@ class Family:
     nature: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     spouse_nature: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    # For the person who builds the charts: printed, but not written into the SVGs given to the family.
+    notices: list[str] = field(default_factory=list)
+    lang: str = "ru"
+
+    def warn(self, key: str, **fields: str) -> None:
+        self.warnings.append(LEGEND[self.lang][key].format(**fields))
 
 
 def clean_label(value: str) -> str:
@@ -95,9 +136,14 @@ def year_span(row: dict[str, str], lang: str = "ru") -> str:
     return f"† {death}" if death else ""
 
 
-def birth_key(person: Person, row_birth: str) -> tuple[int, str]:
-    match = re.fullmatch(r"(\d{3,4})(?:-\d{2}(?:-\d{2})?)?", row_birth.strip())
-    return (int(match.group(1)) if match else 9999, person.pid)
+def birth_key(person: Person, row_birth: str) -> tuple[date, str]:
+    # Read the same date forms as the chronology check, then a bare three-digit year
+    # as before; unread dates sort last.
+    span = parse_estimate(row_birth)
+    if span.first or span.last:
+        return (span.first or span.last, person.pid)
+    match = re.fullmatch(r"[0-9]{3}", row_birth.strip())
+    return (date(int(match[0]), 1, 1) if match and int(match[0]) else date.max, person.pid)
 
 
 RANK = {"corroborated": 3, "single-source": 2, "hypothesis": 1}
@@ -119,6 +165,16 @@ def relation_key(row):
     return ("spouse-of", *sorted(pair)) if kind in ("spouse", "spouse-of") else (kind, *pair)
 
 
+# Any other value may be another word for the same tie, so it does not separate two rows.
+NOT_BY_BIRTH = {"adoptive", "legal", "step", "foster", "guardian", "household"}
+
+
+def separate_natures(first: str, second: str) -> bool:
+    """Whether one row speaks about descent by birth and the other certainly about a different tie."""
+    first, second = first.strip().casefold(), second.strip().casefold()
+    return first == "biological" and second in NOT_BY_BIRTH or second == "biological" and first in NOT_BY_BIRTH
+
+
 def load_family(case_dir: Path, lang: str = "ru") -> tuple[Family, dict[str, str]]:
     people_rows, errors = read_csv(case_dir / "person-register.csv", {"person_id", "preferred_label"})
     rel_rows, rel_errors = read_csv(case_dir / "relationship-register.csv",
@@ -135,20 +191,24 @@ def load_family(case_dir: Path, lang: str = "ru") -> tuple[Family, dict[str, str
         label = clean_label(row["preferred_label"])
         people[pid] = Person(pid, label or pid, year_span(row, lang))
         births[pid] = row.get("birth_estimate", "")
-    family = Family(people)
-    contradicted = {relation_key(row) for row in rel_rows if row["status"].casefold() in EXCLUDED}
+    family = Family(people, lang=lang)
+    contradicted: dict[tuple, list[str]] = {}
+    for row in rel_rows:
+        if row["status"].casefold() in EXCLUDED:
+            contradicted.setdefault(relation_key(row), []).append(row.get("biological_legal_household") or "")
     for row in rel_rows:
         a, b, kind, status = row["person_a_id"], row["person_b_id"], row["relationship_type"], row["status"].casefold()
         if status in EXCLUDED:
             continue
         if a not in people or b not in people:
-            family.warnings.append(f"{row.get('relationship_id', '')}: отсутствующий участник {a} / {b}; связь не показана")
+            family.warn("missing-person", rid=row.get("relationship_id", ""), a=a, b=b)
             continue
-        nature = row.get("biological_legal_household", "")
+        nature = row.get("biological_legal_household") or ""
         strength = STRENGTH.get(status, "hypothesis")
-        if relation_key(row) in contradicted:
+        rejections = contradicted.get(relation_key(row), ())
+        if rejections and (kind != "parent-of" or not all(separate_natures(nature, r) for r in rejections)):
             strength = "hypothesis"
-            family.warnings.append(f"{a} → {b}: есть противоречащая строка; связь показана как спорная")
+            family.warn("conflict", a=a, b=b)
         if kind == "parent-of":
             if nature and nature not in family.nature.setdefault((a, b), []):
                 family.nature[a, b].append(nature)
@@ -159,6 +219,11 @@ def load_family(case_dir: Path, lang: str = "ru") -> tuple[Family, dict[str, str
                 family.spouse_nature[a, b].append(nature)
             add_edge(family.spouses.setdefault(a, []), b, strength)
             add_edge(family.spouses.setdefault(b, []), a, strength)
+    skipped = skipped_relationship_types(
+        (row for row in rel_rows if row["status"].casefold() not in EXCLUDED
+         and row["person_a_id"] in people and row["person_b_id"] in people), LEGEND[lang]["other-types"])
+    if skipped:
+        family.notices.append(LEGEND[lang]["skipped"].format(kinds=skipped))
     for kids in family.children.values():
         kids.sort(key=lambda item: birth_key(people[item[0]], births[item[0]]))
     return family, births
@@ -175,13 +240,13 @@ def ancestor_slots(family: Family, root: str, generations: int) -> dict[int, tup
         pid = result[n][0]
         parents = family.parents.get(pid, [])
         if len(parents) > 2:
-            family.warnings.append(f"{pid}: больше двух родителей parent-of; расширение этой ветви не показано")
+            family.warn("many-parents", pid=pid)
             continue
         ordered = sorted(parents)
         for slot, item in zip((2 * n, 2 * n + 1), ordered):
             ancestors = {result[k][0] for k in _slot_path(n)}
             if item[0] in ancestors:
-                family.warnings.append(f"{pid} → {item[0]}: цикл parent-of; ребро не показано")
+                family.warn("cycle", a=pid, b=item[0])
                 continue
             result[slot] = item
             queue.append(slot)
@@ -195,7 +260,7 @@ def _slot_path(n: int):
 
 
 def edge_note(family: Family, parent: str, child: str) -> str:
-    return "parent-of: " + ("; ".join(family.nature.get((parent, child), [])) or "nature unknown")
+    return "parent-of: " + ("; ".join(family.nature.get((parent, child), [])) or LEGEND[family.lang]["unknown-nature"])
 
 
 # ------------------------------------------------------------------ drawing helpers
@@ -231,9 +296,10 @@ def wrap(text: str, width: int) -> list[str]:
 
 
 class Svg:
-    def __init__(self, width: float, height: float, title: str):
+    def __init__(self, width: float, height: float, chart: str, lang: str):
         self.parts = [(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0f} {height:.0f}" '
-                       f'role="img" style="width:100%;height:auto;font-family:{FONT}"><title>{esc(title)}</title>')]
+                       f'lang="{lang}" role="img" style="width:100%;height:auto;font-family:{FONT}">'
+                       f'<title>{esc(LEGEND[lang][chart])}</title>')]
 
     def add(self, fragment: str) -> None:
         self.parts.append(fragment)
@@ -322,7 +388,7 @@ def pedigree_landscape(family: Family, nodes: dict[int, tuple[str, str]], args) 
     generations = max(n.bit_length() for n in nodes)
     width = max((generations - 1) * col + bw + 20, 10 + legend_width(args.lang))
     height = max(pos.values()) + row + top + 40
-    svg = Svg(width, height, "Pedigree chart (landscape)")
+    svg = Svg(width, height, "pedigree-landscape", args.lang)
     for g in range(1, generations + 1):
         svg.add(f'<text x="{10 + (g - 1) * col}" y="20" font-size="11" fill="#8a8480" '
                 f'letter-spacing=".08em">{LEGEND[args.lang]["generation"]} {g}</text>')
@@ -353,7 +419,7 @@ def pedigree_portrait(family: Family, nodes: dict[int, tuple[str, str]], args) -
     def y_of(n: int) -> float:
         return 20 + (generations - n.bit_length()) * row
 
-    svg = Svg(width, height, "Pedigree chart (portrait)")
+    svg = Svg(width, height, "pedigree-portrait", args.lang)
     for n, (_, strength) in nodes.items():
         if n == 1:
             continue
@@ -388,7 +454,7 @@ def fan(family: Family, nodes: dict[int, tuple[str, str]], args) -> str:
         return (f"M{x1:.1f},{y1:.1f} A{r2},{r2} 0 0 1 {x2:.1f},{y2:.1f} "
                 f"L{x3:.1f},{y3:.1f} A{r1},{r1} 0 0 0 {x4:.1f},{y4:.1f} Z")
 
-    svg = Svg(width, height, "Fan chart")
+    svg = Svg(width, height, "fan", args.lang)
     for g in range(2, generations + 1):
         slots = 2 ** (g - 1)
         r1, r2 = r0 + (g - 2) * ring, r0 + (g - 1) * ring
@@ -448,7 +514,7 @@ def descendant_tree(family: Family, root: str, generations: int) -> list[tuple[i
 
     def walk(pid: str, level: int, strength: str) -> None:
         if pid in seen:
-            family.warnings.append(f"{pid}: повторно встречен среди потомков; показан один раз")
+            family.warn("repeat", pid=pid)
             return
         seen.add(pid)
         rows.append((level, pid, strength))
@@ -475,7 +541,7 @@ def descendancy(family: Family, root: str, args) -> str:
     depth = max(level for level, _, _ in rows)
     width = max(left + depth * indent + box_w + 20, left + legend_width(args.lang))
     height = top + len(rows) * row_h + 50
-    svg = Svg(width, height, "Descendancy chart")
+    svg = Svg(width, height, "descendancy", args.lang)
     last_at: dict[int, float] = {}
     for i, (level, _, strength) in enumerate(rows):
         y = top + i * row_h
@@ -552,7 +618,7 @@ def hourglass(family: Family, focus: str, args) -> str:
     def y_down(level: int) -> float:
         return 20 + (up_gens - 1 + level) * row
 
-    svg = Svg(width, height, "Hourglass chart")
+    svg = Svg(width, height, "hourglass", args.lang)
     for n, (_, strength) in up.items():
         if n == 1:
             continue
@@ -594,8 +660,7 @@ def with_notes(svg: str, warnings: list[str], lang: str) -> str:
     """Keep qualifications visible in each standalone SVG, not only on stderr."""
     match = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg)
     width, height = map(int, match.groups())
-    message = ("Порядок ветвей нейтральный; parent-of не устанавливает пол или биологическое родство."
-               if lang == "ru" else "Neutral branch order; parent-of does not establish sex or biological parentage.")
+    message = LEGEND[lang]["neutral"]
     lines = [line for note in [message, *warnings] for line in wrap(note, max(30, width // 7 - 4))]
     new_height = height + 20 + 16 * len(lines)
     svg = svg[:match.start()] + f'viewBox="0 0 {width} {new_height}"' + svg[match.end():]
@@ -646,16 +711,14 @@ def build(args: argparse.Namespace) -> tuple[dict[str, str], list[str]]:
         if pid not in family.people:
             raise SystemExit(f"{pid}: нет в person-register.csv")
     if not family.parents:
-        family.warnings.append("в relationship-register.csv нет ни одной рисуемой связи parent-of: "
-                               "схемы покажут только корень; заполните реестр связей")
+        family.warn("empty")
     else:
         chosen = [args.root] if {"pedigree-landscape", "pedigree-portrait", "fan"} & set(args.charts) else []
         chosen += [args.focus or args.root] if "hourglass" in args.charts else []
         chosen += [args.descendancy_root or args.root] if "descendancy" in args.charts else []
         for pid in dict.fromkeys(chosen):
             if pid not in family.parents and pid not in family.children:
-                family.warnings.append(f"{pid}: нет связей parent-of в relationship-register.csv; "
-                                       "на схемах будет один человек")
+                family.warn("isolated", pid=pid)
     nodes = ancestor_slots(family, args.root, args.generations) if set(args.charts) & {"pedigree-landscape", "pedigree-portrait", "fan"} else {}
     out: dict[str, str] = {}
     for chart in args.charts:
@@ -670,28 +733,26 @@ def build(args: argparse.Namespace) -> tuple[dict[str, str], list[str]]:
         elif chart == "descendancy":
             out[chart] = descendancy(family, args.descendancy_root or args.root, args)
     warnings = list(dict.fromkeys(family.warnings))
-    return {name: with_notes(svg, warnings, args.lang) for name, svg in out.items()}, warnings
+    return {name: with_notes(svg, warnings, args.lang) for name, svg in out.items()}, warnings + family.notices
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    requested_case = Path(args.case_dir).expanduser().absolute()
     try:
         charts, warnings = build(args)
-        out_dir = outside_skill(args.out or args.case_dir / "charts")
-        paths = {name: out_dir / f"{name}.svg" for name in charts}
-        for path in paths.values():
-            outside_skill(path)
-            if path.is_symlink() or (path.exists() and not args.overwrite):
-                raise SourceError(f"Существующий файл сохранён: {path}; выберите другую --out или явный --overwrite")
-        out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for name, path in paths.items():
-            if args.overwrite:
-                atomic_bytes(path, charts[name].encode("utf-8"))
-            else:
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                    stream.write(charts[name])
-            print(path)
+        requested = args.out or args.case_dir / "charts"
+        outside_skill(requested)
+        with checked_directory(requested, case_roots=(requested_case, args.case_dir), create=True) as (out_dir, descriptor):
+            paths = {name: out_dir / f"{name}.svg" for name in charts}
+            for path in paths.values():
+                outside_skill(path)
+                check_private_output(path.name if descriptor is not None else path,
+                                     dir_fd=descriptor, overwrite=args.overwrite)
+            for name, path in paths.items():
+                private_bytes(path.name if descriptor is not None else path, charts[name].encode("utf-8"),
+                              dir_fd=descriptor, overwrite=args.overwrite)
+                print(path)
     except (SourceError, OSError, ValueError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 1

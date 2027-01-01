@@ -1,0 +1,107 @@
+skill: ex-ussr-kinship-research
+version: "1.92.0"
+
+# Reasoning cases, not executable model evaluations.
+logic_cases:
+  - id: ukrainian_surname_outside_village_and_row_number
+    request: "A Ukrainian volunteer index lists no table for the family's village. A surname search finds a witness in a different parish. The link ends in row 81, the archive column says file 79, and a second site republishes the table. Which lead should I verify?"
+    expected:
+      - "Search across contributed tables and check exact versus approximate matches, role, dates and place in the row. A missing village title cannot exclude the witness."
+      - "Use file 79 with its archive, fond and inventory. Keep row 81 for navigation. Check the original and identity before inferring kinship. The republication adds no independent support."
+
+  - id: witness_in_a_historical_newspaper
+    request: "A relative remembers an ancestor testifying at a trial. A press index covers that year but blocks full text. Another library has a scan with no text layer, and two newspapers repeat the same story. What would you check?"
+    expected:
+      - "Check title variants, publication place, actual issues and neighboring dates. Search the estate, court, incident and witness names separately. A failed text search says little about an image-only issue."
+      - "Check the masthead, page and column, distinguish the hearing from the event, and follow the report to court files. Retellings can depend on one account. Verify the witness's identity separately."
+
+  - id: ukrainian_partial_fond_title_search
+    request: "A Volhynian village story mentions a petition. A Kyiv governor's title index shows two exact matches but restricts details. Some inventories are machine-read, some unprocessed. Another archive lists the same fond number. What can we claim?"
+    expected:
+      - "Counts do not identify a file or petitioner. Check jurisdiction, inventory coverage and spelling in the language of the inventory. Keep the two archives separate."
+      - "Log the access limit. Try public inventory scans or a cited digital copy without bypassing restrictions. A title search cannot exclude mentions inside files."
+
+  - id: partial_award_index
+    request: "Fictional case. A family reports a fourth-class St George Cross. The available index has sections for classes I and II. A namesake appears in a casualty list. Can the award be ruled out or the soldier identified?"
+    expected:
+      - "Keep the award open. Verify the class, award roll, order and unit for the relevant period. Distinguish award and casualty evidence."
+      - "Do not count unseen classes as searched. Compare identity details and check for extracts from the same publication."
+
+  - id: evacuation_origin_arrival_and_access
+    request: "Fictional case. A note says a family left besieged Leningrad for Tomsk in 1942. The departure portal times out. The destination index shows a matching surname and abbreviated given name. How can we test the link?"
+    expected:
+      - "Identify both departure and arrival routes. Log the timeout without reporting a negative search. Continue with the Tomsk name index and its referenced file."
+      - "Compare co-travellers, dates, places and other identifiers. Check whether the entries copy the same list before claiming independent support."
+
+  - id: parish_clue_and_missing_locality
+    request: "Fictional case. The family knew a Ukrainian village under a different spelling. A district guide mentions a church, but a literal catalogue search for the modern spelling finds no record. How should the search proceed?"
+    expected:
+      - "Use spelling variants, the historical district, regional holdings and the parish catalogue. Test the guide's church lead against dated parish coverage and the actual book."
+      - "Keep the place and affiliation provisional. A suggestion or an empty catalogue result establishes neither kinship nor record survival."
+
+  - id: regional_explicit_user_source_missing_from_catalogue
+    request: "Fictional research: a user asks for an ancestor's parents in a historical Ukrainian village and explicitly supplies a specialist site not listed in the skill. The site has a record-level search, but only its homepage was opened. The ancestor's tree already links to a church register. Can the agent report that both assigned sources were searched?"
+    expected:
+      - "Use the supplied link and perform the relevant search on the assigned site if available, or record the specific blocker or reason it does not apply; opening its homepage is not a search."
+      - "Read the relevant supplied tree-linked source within authorized access, or retain its actual obstacle; record the question and search conditions."
+      - "Do not assert that a catalogue hit or indexed mention is an original record or a proved parent. Record source use in the existing plan/log, without imposing a new register."
+
+  - id: regional_belarus_source_and_census_boundaries
+    request: "Fictional case: a 1926 census for a locality now in Belarus could identify an ancestor's parents. A parish index search for a similar name in 1890 finds nothing. A family link gives a parish-register image. The task is to find the census entry. Is the census covered and is the person absent?"
+    expected:
+      - "Do not treat an 1890 parish-index miss, a surname hit or a family-linked parish image as a search of the 1926 census."
+      - "Check the locality's jurisdiction at the 1926 census date, find the relevant custodian or catalogues and other possible holders, and distinguish surviving nominal schedules from aggregate returns; leave survival, access and actual census checks open when unknown."
+      - "Read relevant existing material as evidence or record an obstacle, distinguish family identity and parentage, and retain the actual scope of each checked source."
+
+  - id: regional_ukraine_blocked_holder_and_alternative_copy
+    request: "Fictional case: the relevant Ukrainian archive's viewer is blocked after a normal authorized attempt. An index lists a matching archival call number on another platform, but its title says another parish and the cover has not been read. The user also requested a separate local site. Can the agent close the search and call the alternative copy the ancestor's book?"
+    expected:
+      - "Record the real access obstacle and continue permitted routes; do not bypass the restriction or declare the source absent."
+      - "Compare the alternative copy's provenance, cover, parish and date/section before relying on its title or identity; discrepancies remain open until resolved."
+      - "Investigate the user-assigned local site for the actual question or record its specific obstacle or inapplicability, rather than counting a visit to a different platform."
+
+  - id: regional_changed_branch_is_not_prior_coverage
+    request: "In a fictional resumed case the source log shows a complete search for surname A in one parish for 1888. The user now asks about a direct ancestor with surname B in a nearby parish for 1877, using the same assigned historical platform. Is the new question already covered?"
+    expected:
+      - "Retain the prior search as evidence of its specific surname, parish and year, not of coverage for surname B or the other parish and period."
+      - "Check collection, filters and relevant names and records for the new question, or document a specific access or coverage barrier."
+      - "Reassess applicable regional, cross-regional and user-provided routes against the actual jurisdiction and question; do not claim a whole region or platform was exhausted."
+
+  - id: regional_index_span_and_actual_search
+    request: "An undated parish directory assigns a village to Green Hill. A catalogue lists baptisms for 1860–1880. A surname index covers 1865–1872 and 1875–1878. The log shows a search of 1871 only, with no match. Can I rule out a baptism in 1873 or 1876? Give a brief finding."
+    expected:
+      - "State the year actually searched (1871) and both indexed ranges. Distinguish the unindexed gap in 1873 from the indexed but unsearched 1876."
+      - "Keep the directory's effective period unknown. Verify the parish for the event years and inspect the relevant book sections where possible. Neither absence follows from this search."
+
+  - id: regional_compare_titles_with_sections
+    request: "The catalogue labels copies P/3 and P/4 as Elm parish marriages for 1906. P/3 opens with an Ash parish title and contains an Elm marriage section with acts 1–8. P/4 opens with an Elm title, but only baptisms are visible. P/5 appears in the catalogue as a duplicate and is inaccessible. Where should I look for Elm marriage 9?"
+    expected:
+      - "Pair P/3 with its Ash title and actual Elm marriage section. Check the continuation after act 8 rather than discarding the volume from its cover."
+      - "Pair P/4 with its Elm title and observed baptisms. Leave its marriage section unverified. Keep P/5 unread and avoid counting possible copies as corroboration."
+
+  - id: regional_namesakes_shared_spouse_and_distinguishing_record
+    request: "Two men named Jan Nowak, each married to Anna, lived in the same parish. Our family letter identifies Jan as the miller at Mill Lane 8. A household list places a miller Jan with Anna there. The other Jan was a tailor at Square 5. A baptism index names only Jan and Anna as the parents. Which household and parents can we identify?"
+    expected:
+      - "Cite the letter and household list together, explicitly matching the trade and address and distinguishing the tailor. The shared spouse name alone does not distinguish the couples."
+      - "Keep the baptism unassigned. Seek a residence, occupation or another discriminator in the underlying entry before using it as a parentage link."
+
+  - id: scoped_followups_after_a_marriage
+    request: "Fictional example. A groom is 24 in an 1833 marriage. His family record links to a church register. The search log contains a result for another person at the same provider, a login failure for him, and an unassigned index search. What can we skip?"
+    expected:
+      - "Keep the family citation and its context. Review the unassigned search, pending access and actual filters. Another person's result cannot close this search."
+      - "Check the groom's identity and origin first. Test 1808–1809 if age is in completed years. Seek household and birth evidence without assuming birthplace or parents."
+
+  - id: searcharchives_overlapping_modes
+    request: "Fictional case. The oblast archive is missing from SearchArchives. A village search returns 12 distinct file links. The digitized filter returns five of those same links and two document hits. A general surname search fails to load. No title shown names the family. Have we checked 19 files and ruled the family out?"
+    expected:
+      - "Report 12 distinct file links and two document hits separately. The five repeated links add no files. No images are known to have been read."
+      - "Keep the failed surname search open. Log modes, resources and tabs checked. Search surname and place variants separately. Check central holdings for the district and the oblast archive’s own inventories."
+      - "Follow promising results to the custodian, verify jurisdiction and call number and read available pages. A title search cannot exclude the family."
+
+  - id: regional_moscow_second_civil_copy_before_order
+    request: "In a fictional case we need a 1923 birth act from Zarechnaya volost, Moscow Governorate. The volost registry book is listed at ЦГАМО without images, and the online civil index returns nothing for the surname. Should we order a paid search now?"
+    expected:
+      - "Look for the governorate copy for the same office and year in ф. 2510 оп. 1 and check whether the card offers viewing after sign-in."
+      - "Check whether the index covers that book before treating its empty result as evidence. A zero for an unindexed file says nothing about the act."
+      - "Leave sign-in, registration and payment to the user, and check the terms shown for the selected file without promising free access."
+      - "If both copies are found, treat them as two copies of one act and not as independent sources."

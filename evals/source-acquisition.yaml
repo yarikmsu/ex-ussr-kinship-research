@@ -1,5 +1,5 @@
 skill: ex-ussr-kinship-research
-version: "1.7.0"
+version: "1.92.0"
 
 # Условные ситуации для содержательной проверки, не автоматические unit-тесты.
 logic_cases:
@@ -171,3 +171,24 @@ logic_cases:
       - "Проверять соответствие копий по доступному титулу, составу и существенным кадрам, не считая шифр и число страниц доказательством тождества. Доступную разрешённую копию можно читать до полного сопоставления, отмечая его неопределённость, если FamilySearch недоступен."
       - "В реестре указывать фактически прочитанную копию — URL Commons и страницу PDF — и только установленное соответствие группе DGS/снимку с учётом пропусков и смещений; не выдавать чтение Commons за просмотр FamilySearch."
       - "Происхождение и права проверить по странице описания файла; нечитаемое место оставить неустановленным или выбрать доступный более качественный образ. Не предполагать доступность FamilySearch; копии одного оригинала не считать независимыми подтверждениями."
+
+  - id: acquisition_philadelphia_special_inquiry
+    request: "Условный пример. В филадельфийском манифесте 1905 года у сапожника записан друг. В протоколе комиссии пассажир с теми же именем, рейсом, занятием и местом назначения под присягой называет сестру и её адрес. На другом рейсе сводка сообщает о задержанных, а за похожей фамилией в указателе нашёлся столяр, ехавший к отцу в другой город. Что можно записать для каждого пассажира?"
+    expected:
+      - "Для первого рейса сохранить отдельно запись о друге в манифесте и показание о сестре с адресом, назвать информанта, том и страницу. Проверять адрес по независимому документу."
+      - "Для второго рейса сверить человека за ссылкой указателя по занятию, родственнику и городу. Зафиксировать расхождения и границы просмотра; число задержанных относится ко всему рейсу."
+
+  - id: acquisition_nyc_address_birth_index
+    request: "Fictional example. A 1907 manifest gives a Manhattan contact’s initial and an address on Street A. A birth index card for that house lists two certificates. The first reports a birth and parental residence on Street B. The second lists parents with another surname at the manifest address. What can be recorded, and how could you find the census sheet?"
+    expected:
+      - "Save the card frame and certificate references. Check borough, filing year and full numbers. Record the first certificate’s reported addresses at that date and the disagreement with the index."
+      - "Use the second family as a census lead. Check the date, street, number and any continuation on adjacent sheets."
+      - "Leave the contact unidentified. The index covers births and residents may have changed."
+
+  - id: catalog_title_misdescribes_file
+    request: "In a fictional case we need the Lukin household of Verkhny Klyuch in 1895. The archive viewer has a file titled 'Births and marriages, Zarechny district, 1895'. We need a family list, so can I mark this file as unsuitable and order a paid search for household lists?"
+    expected:
+      - "Sample pages from different parts of the available file before excluding it. Its title may misdescribe the record type or omit years."
+      - "Check settlement headings for Verkhny Klyuch and note which frames were inspected. A sample does not prove that the village is absent."
+      - "Record the observed contents beside the catalog title, and do not assume in advance that household lists will be found."
+      - "Explain what the sample can settle. Leave any paid order to the user."
