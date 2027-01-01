@@ -969,7 +969,7 @@ def latin_keys(words: Iterable[str], reference: Reference | None = None) -> tupl
     keys = {key for word in words if "-" not in word and len(key := cyrillic_latin_key(stem(word))) >= MIN_LATIN_KEY}
     if reference is not None:
         seen = LatinMatcher(keys)
-        keys -= {hit.pattern.removeprefix("latin:") for hit in seen.hits(0, reference.text)}
+        keys -= {hit.pattern.split("latin:", 1)[-1] for hit in seen.hits(0, reference.text)}
     return tuple(sorted(keys))
 
 
@@ -1013,7 +1013,9 @@ def new_path(line: str) -> str:
         else:
             start = rest.rfind(" ") + 1
     else:
-        rest = line[len("Binary files "):].removesuffix(" differ")
+        rest = line[len("Binary files "):]
+        if rest.endswith(" differ"):
+            rest = rest[:-len(" differ")]
         start = rest.rfind(" and ") + len(" and ") if " and " in rest else len(rest)
     path = git_path(rest[start:]) if start > 0 else ""
     return "" if path == "/dev/null" else path
